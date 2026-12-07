@@ -617,17 +617,16 @@ impl InpRecorder {
 
         for (index, track) in tracks.iter().take(MAX_AUDIO_TRACKS).enumerate() {
             let mixer = index + 1;
-            let source = match track {
-                AudioTrack::Game => {
+            let process_window = match track {
+                AudioTrack::Game => Some(window_id.to_string()),
+                AudioTrack::Microphone => None,
+                AudioTrack::Application(executable) => Some(format!("::{}", executable.replace(':', "#3A"))),
+            };
+            let source = match process_window {
+                None => self.audio_source3,
+                Some(window) => {
                     let mut data = ObsData::new();
-                    data.set_string("window", window_id);
-                    unsafe { libobs_sys::obs_source_update(self.audio_source1.as_ptr(), data.as_ptr()) };
-                    self.audio_source1
-                }
-                AudioTrack::Microphone => self.audio_source3,
-                AudioTrack::Application(executable) => {
-                    let mut data = ObsData::new();
-                    data.set_string("window", format!("::{}", executable.replace(':', "#3A")));
+                    data.set_string("window", window.as_str());
                     data.set_int("priority", 2);
                     let created = unsafe {
                         libobs_sys::obs_source_create(
@@ -638,7 +637,7 @@ impl InpRecorder {
                         )
                     };
                     let Some(created) = NonNull::new(created) else {
-                        println!("unable to create audio source for {executable}");
+                        println!("unable to create audio source for {window}");
                         continue;
                     };
                     owned_sources.push(created);
