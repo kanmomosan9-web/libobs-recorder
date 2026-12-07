@@ -561,10 +561,9 @@ impl InpRecorder {
             libobs_sys::obs_set_output_source(VIDEO_CHANNEL, source.as_ptr());
         }
 
-        if let Some(monitor) = settings.monitor {
+        if let Some(monitor_id) = settings.monitor.as_deref() {
             let mut data = ObsData::new();
-            data.set_string("monitor_id", "DUMMY");
-            data.set_int("monitor", i64::from(monitor));
+            data.set_string("monitor_id", monitor_id);
             data.set_int("method", 0);
             data.set_bool("capture_cursor", true);
             let monitor_source = unsafe {
