@@ -28,7 +28,6 @@ const DEFAULT_PLUGIN_DATA_PATH: &str = "./data/obs-plugins/%module%/";
 const OUTPUT: *const i8 = c"output".as_ptr().cast();
 const VIDEO_ENCODER: *const i8 = c"video_encoder".as_ptr().cast();
 const AUDIO_ENCODER: *const i8 = c"audio_encoder".as_ptr().cast();
-const VIDEO_SOURCE: *const i8 = c"video_source".as_ptr().cast();
 const WINDOW_SOURCE: *const i8 = c"window_source".as_ptr().cast();
 const WGC_METHOD: i64 = 2;
 const AUDIO_SOURCE1: *const i8 = c"audio_source1".as_ptr().cast();
@@ -171,29 +170,15 @@ impl InpRecorder {
             libobs_sys::obs_output_set_video_encoder(output, video_encoder);
         }
 
-        // CREATE VIDEO SOURCE
-        let mut data = ObsData::new();
-        data.set_string("capture_mode", "window");
-        data.set_string("window", "");
-        data.set_bool("capture_cursor", true);
-        let video_source = unsafe {
-            libobs_sys::obs_source_create(
-                get.c_str("game_capture"),
-                VIDEO_SOURCE,
-                data.as_ptr(),
-                std::ptr::null_mut(),
-            )
-        };
-        unsafe { libobs_sys::obs_set_output_source(VIDEO_CHANNEL, video_source) };
-
         let mut data = ObsData::new();
         data.set_string("window", "");
         data.set_int("method", WGC_METHOD);
         data.set_bool("cursor", true);
         data.set_bool("client_area", true);
-        unsafe {
+        let window_source = unsafe {
             libobs_sys::obs_source_create(get.c_str("window_capture"), WINDOW_SOURCE, data.as_ptr(), null_mut())
         };
+        unsafe { libobs_sys::obs_set_output_source(VIDEO_CHANNEL, window_source) };
 
         // CREATE AUDIO ENCODER
         let mut data = ObsData::new();
@@ -260,7 +245,7 @@ impl InpRecorder {
             );
             let audio_encoder = NonNull::new(libobs_sys::obs_get_encoder_by_name(AUDIO_ENCODER))
                 .ok_or("got nullpointer instead of audio encoder")?;
-            let video_source = NonNull::new(libobs_sys::obs_get_source_by_name(VIDEO_SOURCE))
+            let video_source = NonNull::new(libobs_sys::obs_get_source_by_name(WINDOW_SOURCE))
                 .ok_or("got nullpointer instead of video source")?;
             let window_source = NonNull::new(libobs_sys::obs_get_source_by_name(WINDOW_SOURCE))
                 .ok_or("got nullpointer instead of window source")?;
