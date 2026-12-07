@@ -79,6 +79,7 @@ impl TryFrom<&str> for Encoder {
 
 fn nvidia_h264_settings(settings: RateControl) -> ObsData {
     let mut data = ObsData::new();
+    data.set_int("keyint_sec", 2);
 
     data.set_int("bf", 2);
     data.set_bool("psycho_aq", true);
@@ -110,6 +111,7 @@ fn nvidia_h264_settings(settings: RateControl) -> ObsData {
 
 fn nvidia_av1_settings(settings: RateControl) -> ObsData {
     let mut data = ObsData::new();
+    data.set_int("keyint_sec", 2);
 
     data.set_string("rate_control", "CQP");
     data.set_string("profile", "main");
@@ -167,6 +169,7 @@ fn amd_amf_settings(rate_control: RateControl) -> ObsData {
 
 fn intel_quicksync_h264_settings(settings: RateControl) -> ObsData {
     let mut data = ObsData::new();
+    data.set_int("keyint_sec", 2);
 
     data.set_string("profile", "high");
 
@@ -199,6 +202,7 @@ fn intel_quicksync_h264_settings(settings: RateControl) -> ObsData {
 
 fn intel_quicksync_av1_settings(settings: RateControl) -> ObsData {
     let mut data = ObsData::new();
+    data.set_int("keyint_sec", 2);
 
     data.set_string("profile", "high");
 
@@ -217,6 +221,7 @@ fn intel_quicksync_av1_settings(settings: RateControl) -> ObsData {
 
 fn obs_x264_settings(rate_control: RateControl) -> ObsData {
     let mut data = ObsData::new();
+    data.set_int("keyint_sec", 2);
 
     data.set_bool("use_bufsize", true);
 
