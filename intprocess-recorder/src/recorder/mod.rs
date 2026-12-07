@@ -564,7 +564,8 @@ impl InpRecorder {
         if let Some(monitor_id) = settings.monitor.as_deref() {
             let mut data = ObsData::new();
             data.set_string("monitor_id", monitor_id);
-            data.set_int("method", 0);
+            data.set_int("method", WGC_METHOD);
+            data.set_bool("force_sdr", false);
             data.set_bool("capture_cursor", true);
             let monitor_source = unsafe {
                 libobs_sys::obs_source_create_private(
