@@ -30,6 +30,8 @@ pub struct RecorderSettings {
     #[serde(default)]
     pub(crate) capture_method: CaptureMethod,
     pub(crate) encoder: Option<Encoder>,
+    #[serde(default)]
+    pub(crate) monitor: Option<u32>,
 }
 
 impl RecorderSettings {
@@ -58,6 +60,7 @@ impl RecorderSettings {
             audio_tracks: None,
             capture_method: CaptureMethod::Game,
             encoder: None,
+            monitor: None,
         }
     }
 
@@ -123,6 +126,14 @@ impl RecorderSettings {
 
     pub fn get_audio_tracks(&self) -> Option<&[AudioTrack]> {
         self.audio_tracks.as_deref()
+    }
+
+    pub fn set_monitor(&mut self, monitor: u32) {
+        self.monitor = Some(monitor);
+    }
+
+    pub fn get_monitor(&self) -> Option<u32> {
+        self.monitor
     }
 
     pub fn set_capture_method(&mut self, capture_method: CaptureMethod) {

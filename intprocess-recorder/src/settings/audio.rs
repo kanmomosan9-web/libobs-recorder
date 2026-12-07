@@ -17,4 +17,5 @@ pub enum AudioTrack {
     Game,
     Microphone,
     Application(String),
+    Desktop,
 }

@@ -561,6 +561,28 @@ impl InpRecorder {
             libobs_sys::obs_set_output_source(VIDEO_CHANNEL, source.as_ptr());
         }
 
+        if let Some(monitor) = settings.monitor {
+            let mut data = ObsData::new();
+            data.set_string("monitor_id", "DUMMY");
+            data.set_int("monitor", i64::from(monitor));
+            data.set_int("method", 0);
+            data.set_bool("capture_cursor", true);
+            let monitor_source = unsafe {
+                libobs_sys::obs_source_create_private(
+                    get.c_str("monitor_capture"),
+                    get.c_str("monitor_source"),
+                    data.as_ptr(),
+                )
+            };
+            match NonNull::new(monitor_source) {
+                Some(monitor_source) => unsafe {
+                    libobs_sys::obs_set_output_source(VIDEO_CHANNEL, monitor_source.as_ptr());
+                    libobs_sys::obs_source_release(monitor_source.as_ptr());
+                },
+                None => println!("unable to create monitor source"),
+            }
+        }
+
         self.clear_audio_tracks();
         match settings.audio_tracks.as_deref() {
             Some(tracks) => self.configure_audio_tracks(tracks, &settings.window.get_libobs_window_id()),
@@ -619,12 +641,30 @@ impl InpRecorder {
             let mixer = index + 1;
             let process_window = match track {
                 AudioTrack::Game => Some(window_id.to_string()),
-                AudioTrack::Microphone => None,
+                AudioTrack::Microphone | AudioTrack::Desktop => None,
                 AudioTrack::Application(executable) => Some(format!("::{}", executable.replace(':', "#3A"))),
             };
-            let source = match process_window {
-                None => self.audio_source3,
-                Some(window) => {
+            let source = match (track, process_window) {
+                (AudioTrack::Desktop, _) => {
+                    let mut data = ObsData::new();
+                    data.set_string("device_id", "default");
+                    let created = unsafe {
+                        libobs_sys::obs_source_create(
+                            get.c_str("wasapi_output_capture"),
+                            get.c_str(&format!("audio_track_source{mixer}")),
+                            data.as_ptr(),
+                            null_mut(),
+                        )
+                    };
+                    let Some(created) = NonNull::new(created) else {
+                        println!("unable to create desktop audio source");
+                        continue;
+                    };
+                    owned_sources.push(created);
+                    created
+                }
+                (_, None) => self.audio_source3,
+                (_, Some(window)) => {
                     let mut data = ObsData::new();
                     data.set_string("window", window.as_str());
                     data.set_int("priority", 2);
