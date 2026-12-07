@@ -1,5 +1,5 @@
 pub use adapter::{Adapter, AdapterId, AdapterType};
-pub use audio::AudioSource;
+pub use audio::{AudioSource, AudioTrack};
 pub use encoders::Encoder;
 pub use framerate::Framerate;
 pub use rate_control::RateControl;
@@ -25,6 +25,8 @@ pub struct RecorderSettings {
     pub(crate) framerate: Option<Framerate>,
     pub(crate) rate_control: Option<RateControl>,
     pub(crate) audio_source: Option<AudioSource>,
+    #[serde(default)]
+    pub(crate) audio_tracks: Option<Vec<AudioTrack>>,
     pub(crate) encoder: Option<Encoder>,
 }
 
@@ -51,6 +53,7 @@ impl RecorderSettings {
             framerate: None,
             rate_control: None,
             audio_source: None,
+            audio_tracks: None,
             encoder: None,
         }
     }
@@ -109,6 +112,14 @@ impl RecorderSettings {
 
     pub fn get_audio_source(&self) -> Option<&AudioSource> {
         self.audio_source.as_ref()
+    }
+
+    pub fn set_audio_tracks(&mut self, tracks: Vec<AudioTrack>) {
+        self.audio_tracks = Some(tracks);
+    }
+
+    pub fn get_audio_tracks(&self) -> Option<&[AudioTrack]> {
+        self.audio_tracks.as_deref()
     }
 
     pub fn set_encoder(&mut self, encoder: Encoder) {

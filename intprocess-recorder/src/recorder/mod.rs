@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
 use std::os::raw::{c_char, c_int};
 use std::ptr::{null_mut, NonNull};
@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use std::thread::{self, ThreadId};
 use std::time::Duration;
 
-use crate::settings::{Adapter, AdapterId, AudioSource, Encoder, Framerate, RateControl, RecorderSettings, Resolution};
+use crate::settings::{Adapter, AdapterId, AudioSource, AudioTrack, Encoder, Framerate, RateControl, RecorderSettings, Resolution};
 use get::Get;
 use obs_data::ObsData;
 
@@ -38,6 +38,9 @@ const VIDEO_CHANNEL: u32 = 0;
 const AUDIO_CHANNEL1: u32 = 1;
 const AUDIO_CHANNEL2: u32 = 2;
 const AUDIO_CHANNEL3: u32 = 3;
+const FIRST_TRACK_CHANNEL: u32 = 10;
+const MAX_AUDIO_TRACKS: usize = 5;
+const MAX_AUDIO_MIXES: usize = 6;
 
 static LIBOBS_THREAD: OnceLock<ThreadId> = OnceLock::new();
 static LIBOBS_SHUTDOWN: AtomicBool = AtomicBool::new(false);
@@ -62,6 +65,8 @@ pub struct InpRecorder {
     audio_source1: NonNull<libobs_sys::obs_source>,
     audio_source2: NonNull<libobs_sys::obs_source>,
     audio_source3: NonNull<libobs_sys::obs_source>,
+    track_encoders: RefCell<Vec<NonNull<libobs_sys::obs_encoder>>>,
+    track_sources: RefCell<Vec<NonNull<libobs_sys::obs_source>>>,
 
     _phantom: std::marker::PhantomData<(PhantomUnsend, PhantomUnsync)>,
 }
@@ -262,6 +267,8 @@ impl InpRecorder {
                 audio_source1,
                 audio_source2,
                 audio_source3,
+                track_encoders: RefCell::new(Vec::new()),
+                track_sources: RefCell::new(Vec::new()),
                 _phantom: std::marker::PhantomData,
             })
         }
@@ -527,6 +534,18 @@ impl InpRecorder {
         data.set_string("window", settings.window.get_libobs_window_id());
         unsafe { libobs_sys::obs_source_update(self.video_source.as_ptr(), data.as_ptr()) };
 
+        self.clear_audio_tracks();
+        match settings.audio_tracks.as_deref() {
+            Some(tracks) => self.configure_audio_tracks(tracks, &settings.window.get_libobs_window_id()),
+            None => self.configure_audio_source(settings),
+        }
+
+        println!("configured");
+
+        Ok(())
+    }
+
+    fn configure_audio_source(&self, settings: &RecorderSettings) {
         // set audio sources
         let audio_setting = settings.audio_source.unwrap_or(AudioSource::APPLICATION);
 
@@ -556,10 +575,95 @@ impl InpRecorder {
             _ => null_mut(),
         };
         unsafe { libobs_sys::obs_set_output_source(AUDIO_CHANNEL3, audio_source3) };
+    }
 
-        println!("configured");
+    fn configure_audio_tracks(&self, tracks: &[AudioTrack], window_id: &str) {
+        let mut get = Get::new();
+        unsafe {
+            libobs_sys::obs_set_output_source(AUDIO_CHANNEL1, null_mut());
+            libobs_sys::obs_set_output_source(AUDIO_CHANNEL2, null_mut());
+            libobs_sys::obs_set_output_source(AUDIO_CHANNEL3, null_mut());
+        }
 
-        Ok(())
+        let mut encoders = self.track_encoders.borrow_mut();
+        let mut owned_sources = self.track_sources.borrow_mut();
+
+        for (index, track) in tracks.iter().take(MAX_AUDIO_TRACKS).enumerate() {
+            let mixer = index + 1;
+            let source = match track {
+                AudioTrack::Game => {
+                    let mut data = ObsData::new();
+                    data.set_string("window", window_id);
+                    unsafe { libobs_sys::obs_source_update(self.audio_source1.as_ptr(), data.as_ptr()) };
+                    self.audio_source1
+                }
+                AudioTrack::Microphone => self.audio_source3,
+                AudioTrack::Application(executable) => {
+                    let mut data = ObsData::new();
+                    data.set_string("window", format!("::{}", executable.replace(':', "#3A")));
+                    data.set_int("priority", 2);
+                    let created = unsafe {
+                        libobs_sys::obs_source_create(
+                            get.c_str("wasapi_process_output_capture"),
+                            get.c_str(&format!("audio_track_source{mixer}")),
+                            data.as_ptr(),
+                            null_mut(),
+                        )
+                    };
+                    let Some(created) = NonNull::new(created) else {
+                        println!("unable to create audio source for {executable}");
+                        continue;
+                    };
+                    owned_sources.push(created);
+                    created
+                }
+            };
+
+            unsafe {
+                libobs_sys::obs_source_set_audio_mixers(source.as_ptr(), 1 | (1 << mixer));
+                libobs_sys::obs_set_output_source(FIRST_TRACK_CHANNEL + index as u32, source.as_ptr());
+            }
+
+            let mut data = ObsData::new();
+            data.set_int("bitrate", 160);
+            let encoder = unsafe {
+                libobs_sys::obs_audio_encoder_create(
+                    get.c_str("ffmpeg_aac"),
+                    get.c_str(&format!("audio_track_encoder{mixer}")),
+                    data.as_ptr(),
+                    mixer,
+                    null_mut(),
+                )
+            };
+            let Some(encoder) = NonNull::new(encoder) else {
+                println!("unable to create audio encoder for track {mixer}");
+                continue;
+            };
+            unsafe {
+                libobs_sys::obs_encoder_set_audio(encoder.as_ptr(), libobs_sys::obs_get_audio());
+                libobs_sys::obs_output_set_audio_encoder(self.output.as_ptr(), encoder.as_ptr(), mixer);
+            }
+            encoders.push(encoder);
+        }
+    }
+
+    fn clear_audio_tracks(&self) {
+        unsafe {
+            for index in 0..MAX_AUDIO_TRACKS {
+                libobs_sys::obs_set_output_source(FIRST_TRACK_CHANNEL + index as u32, null_mut());
+            }
+            for mixer in 1..MAX_AUDIO_MIXES {
+                libobs_sys::obs_output_set_audio_encoder(self.output.as_ptr(), null_mut(), mixer);
+            }
+            for encoder in self.track_encoders.borrow_mut().drain(..) {
+                libobs_sys::obs_encoder_release(encoder.as_ptr());
+            }
+            for source in self.track_sources.borrow_mut().drain(..) {
+                libobs_sys::obs_source_release(source.as_ptr());
+            }
+            libobs_sys::obs_source_set_audio_mixers(self.audio_source1.as_ptr(), 1);
+            libobs_sys::obs_source_set_audio_mixers(self.audio_source3.as_ptr(), 1);
+        }
     }
 
     pub fn is_recording(&self) -> bool {
@@ -600,6 +704,12 @@ impl Drop for InpRecorder {
             libobs_sys::obs_source_release(self.audio_source1.as_ptr());
             libobs_sys::obs_source_release(self.audio_source2.as_ptr());
             libobs_sys::obs_source_release(self.audio_source3.as_ptr());
+            for encoder in self.track_encoders.borrow_mut().drain(..) {
+                libobs_sys::obs_encoder_release(encoder.as_ptr());
+            }
+            for source in self.track_sources.borrow_mut().drain(..) {
+                libobs_sys::obs_source_release(source.as_ptr());
+            }
 
             println!("drop bnum_allocs: {}", libobs_sys::bnum_allocs());
         }

@@ -10,3 +10,11 @@ pub enum AudioSource {
     /// the default audio input and output of the pc
     ALL,
 }
+
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+pub enum AudioTrack {
+    Game,
+    Microphone,
+    Application(String),
+}
