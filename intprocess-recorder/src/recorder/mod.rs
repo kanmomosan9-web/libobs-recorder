@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use std::thread::{self, ThreadId};
 use std::time::Duration;
 
-use crate::settings::{Adapter, AdapterId, AudioSource, AudioTrack, Encoder, Framerate, RateControl, RecorderSettings, Resolution};
+use crate::settings::{Adapter, AdapterId, AudioSource, AudioTrack, CaptureMethod, Encoder, Framerate, RateControl, RecorderSettings, Resolution};
 use get::Get;
 use obs_data::ObsData;
 
@@ -29,6 +29,8 @@ const OUTPUT: *const i8 = c"output".as_ptr().cast();
 const VIDEO_ENCODER: *const i8 = c"video_encoder".as_ptr().cast();
 const AUDIO_ENCODER: *const i8 = c"audio_encoder".as_ptr().cast();
 const VIDEO_SOURCE: *const i8 = c"video_source".as_ptr().cast();
+const WINDOW_SOURCE: *const i8 = c"window_source".as_ptr().cast();
+const WGC_METHOD: i64 = 2;
 const AUDIO_SOURCE1: *const i8 = c"audio_source1".as_ptr().cast();
 const AUDIO_SOURCE2: *const i8 = c"audio_source2".as_ptr().cast();
 const AUDIO_SOURCE3: *const i8 = c"audio_source3".as_ptr().cast();
@@ -62,6 +64,7 @@ pub struct InpRecorder {
     video_encoder: Cell<NonNull<libobs_sys::obs_encoder>>,
     audio_encoder: NonNull<libobs_sys::obs_encoder>,
     video_source: NonNull<libobs_sys::obs_source>,
+    window_source: NonNull<libobs_sys::obs_source>,
     audio_source1: NonNull<libobs_sys::obs_source>,
     audio_source2: NonNull<libobs_sys::obs_source>,
     audio_source3: NonNull<libobs_sys::obs_source>,
@@ -183,6 +186,15 @@ impl InpRecorder {
         };
         unsafe { libobs_sys::obs_set_output_source(VIDEO_CHANNEL, video_source) };
 
+        let mut data = ObsData::new();
+        data.set_string("window", "");
+        data.set_int("method", WGC_METHOD);
+        data.set_bool("cursor", true);
+        data.set_bool("client_area", true);
+        unsafe {
+            libobs_sys::obs_source_create(get.c_str("window_capture"), WINDOW_SOURCE, data.as_ptr(), null_mut())
+        };
+
         // CREATE AUDIO ENCODER
         let mut data = ObsData::new();
         data.set_int("bitrate", 160);
@@ -250,6 +262,8 @@ impl InpRecorder {
                 .ok_or("got nullpointer instead of audio encoder")?;
             let video_source = NonNull::new(libobs_sys::obs_get_source_by_name(VIDEO_SOURCE))
                 .ok_or("got nullpointer instead of video source")?;
+            let window_source = NonNull::new(libobs_sys::obs_get_source_by_name(WINDOW_SOURCE))
+                .ok_or("got nullpointer instead of window source")?;
             let audio_source1 = NonNull::new(libobs_sys::obs_get_source_by_name(AUDIO_SOURCE1))
                 .ok_or("got nullpointer instead of audio source 1")?;
             let audio_source2 = NonNull::new(libobs_sys::obs_get_source_by_name(AUDIO_SOURCE2))
@@ -264,6 +278,7 @@ impl InpRecorder {
                 video_encoder,
                 audio_encoder,
                 video_source,
+                window_source,
                 audio_source1,
                 audio_source2,
                 audio_source3,
@@ -481,7 +496,13 @@ impl InpRecorder {
                 // reconfigure video output pipeline after resetting the video backend
                 libobs_sys::obs_encoder_set_video(self.video_encoder.get().as_ptr(), libobs_sys::obs_get_video());
                 libobs_sys::obs_output_set_video_encoder(self.output.as_ptr(), self.video_encoder.get().as_ptr());
-                libobs_sys::obs_set_output_source(VIDEO_CHANNEL, self.video_source.as_ptr());
+                libobs_sys::obs_set_output_source(
+                    VIDEO_CHANNEL,
+                    match settings.capture_method {
+                        CaptureMethod::Game => self.video_source.as_ptr(),
+                        CaptureMethod::Window => self.window_source.as_ptr(),
+                    },
+                );
             }
         }
 
@@ -529,10 +550,16 @@ impl InpRecorder {
         let old_encoder = self.video_encoder.replace(new_video_encoder);
         unsafe { libobs_sys::obs_encoder_release(old_encoder.as_ptr()) };
 
-        // set video source (window)
+        let source = match settings.capture_method {
+            CaptureMethod::Game => self.video_source,
+            CaptureMethod::Window => self.window_source,
+        };
         let mut data = ObsData::new();
         data.set_string("window", settings.window.get_libobs_window_id());
-        unsafe { libobs_sys::obs_source_update(self.video_source.as_ptr(), data.as_ptr()) };
+        unsafe {
+            libobs_sys::obs_source_update(source.as_ptr(), data.as_ptr());
+            libobs_sys::obs_set_output_source(VIDEO_CHANNEL, source.as_ptr());
+        }
 
         self.clear_audio_tracks();
         match settings.audio_tracks.as_deref() {
@@ -699,6 +726,7 @@ impl Drop for InpRecorder {
             // video
             libobs_sys::obs_encoder_release(self.video_encoder.get().as_ptr());
             libobs_sys::obs_source_release(self.video_source.as_ptr());
+            libobs_sys::obs_source_release(self.window_source.as_ptr());
             // audio
             libobs_sys::obs_encoder_release(self.audio_encoder.as_ptr());
             libobs_sys::obs_source_release(self.audio_source1.as_ptr());

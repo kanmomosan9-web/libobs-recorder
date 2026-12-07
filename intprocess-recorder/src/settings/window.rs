@@ -29,3 +29,11 @@ impl Window {
         window_id
     }
 }
+
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+pub enum CaptureMethod {
+    #[default]
+    Game,
+    Window,
+}

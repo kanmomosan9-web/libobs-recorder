@@ -4,7 +4,7 @@ pub use encoders::Encoder;
 pub use framerate::Framerate;
 pub use rate_control::RateControl;
 pub use resolution::{Resolution, StdResolution};
-pub use window::Window;
+pub use window::{CaptureMethod, Window};
 
 mod adapter;
 mod audio;
@@ -27,6 +27,8 @@ pub struct RecorderSettings {
     pub(crate) audio_source: Option<AudioSource>,
     #[serde(default)]
     pub(crate) audio_tracks: Option<Vec<AudioTrack>>,
+    #[serde(default)]
+    pub(crate) capture_method: CaptureMethod,
     pub(crate) encoder: Option<Encoder>,
 }
 
@@ -54,6 +56,7 @@ impl RecorderSettings {
             rate_control: None,
             audio_source: None,
             audio_tracks: None,
+            capture_method: CaptureMethod::Game,
             encoder: None,
         }
     }
@@ -120,6 +123,14 @@ impl RecorderSettings {
 
     pub fn get_audio_tracks(&self) -> Option<&[AudioTrack]> {
         self.audio_tracks.as_deref()
+    }
+
+    pub fn set_capture_method(&mut self, capture_method: CaptureMethod) {
+        self.capture_method = capture_method;
+    }
+
+    pub fn get_capture_method(&self) -> CaptureMethod {
+        self.capture_method
     }
 
     pub fn set_encoder(&mut self, encoder: Encoder) {
